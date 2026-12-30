@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VR Basketball Courts</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/aframe/1.5.0/aframe.min.js"></script>
+<script>
+// ===== EDIT YOUR NAMES AND QUESTS HERE =====
+const OWNER = "YourNameHere";
+const MODERATORS = ["Moderator 1", "Moderator 2", "Moderator 3"];
+const QUESTS = [
+  "Visit all 4 courts",
+  "Find all 4 basketballs",
+  "Stand under every hoop on one court",
+  "Walk around the three point line",
+  "Show a friend the map"
+];
+// ===========================================
+
+AFRAME.registerComponent("basketball-map", {
+  init: function () {
+    const map = this.el.object3D;
+
+    const mat = color => new THREE.MeshLambertMaterial({ color: color });
+    const add = (geometry, material, x, y, z) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      map.add(mesh);
+      return mesh;
+    };
+    const box = (w, h, d, material, x, y, z) =>
+      add(new THREE.BoxGeometry(w, h, d), material, x, y, z);
+    const texture = canvas => {
+      const t = new THREE.CanvasTexture(canvas);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      return t;
+    };
+
+    // Ground and walls
+    const ground = mat("#404048"), wall = mat("#273048");
+    box(50, 0.5, 74, ground, 0, -0.26, 0);
+    box(50, 8, 0.5, wall, 0, 4, -37);
+    box(50, 8, 0.5, wall, 0, 4, 37);
+    box(0.5, 8, 74, wall, -25, 4, 0);
+    box(0.5, 8, 74, wall, 25, 4, 0);
+
+    // One picture of a court floor, used for all four courts
+    const court = document.createElement("canvas");
+    court.width = 600;
+    court.height = 1120;
+    const g = court.getContext("2d");
+    g.fillStyle = "#b8804a";
+    g.fillRect(0, 0, 600, 1120);
+    g.translate(300, 560);
+    g.scale(40, 40); // now measured in meters from center court
+    g.strokeStyle = "white";
+    g.lineWidth = 0.08;
+    const circle = (y, r) => { g.beginPath(); g.arc(0, y, r, 0, Math.PI * 2); g.stroke(); };
+    const line = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+    g.strokeRect(-7.45, -13.95, 14.9, 27.9);
+    line(-7.5, 0, 7.5, 0);
+    circle(0, 1.8);
+    const a = Math.acos(6.6 / 6.75);
+    for (const s of [-1, 1]) {
+      const base = 14 * s, hoop = base - 1.575 * s, free = base - 5.8 * s;
+      g.fillStyle = "#1f4099";
+      g.fillRect(-2.45, Math.min(base, free), 4.9, 5.8);
+      g.strokeRect(-2.45, Math.min(base, free), 4.9, 5.8);
+      circle(free, 1.8);
+      g.beginPath();
+      if (s === 1) g.arc(0, hoop, 6.75, Math.PI + a, Math.PI * 2 - a);
+      else g.arc(0, hoop, 6.75, a, Math.PI - a);
+      g.stroke();
+      const corner = hoop - s * Math.sin(a) * 6.75;
+      line(-6.6, base, -6.6, corner);
+      line(6.6, base, 6.6, corner);
+    }
+
+    const floor = new THREE.MeshBasicMaterial({ map: texture(court) });
+    const dark = mat("#14141c"), glass = mat("#c0d8e8"), orange = mat("#ff6608");
+
+    for (const x of [-13, 13]) {
+      for (const z of [-18, 18]) {
+        add(new THREE.PlaneGeometry(15, 28), floor, x, 0.01, z).rotation.x = -Math.PI / 2;
+        for (const s of [-1, 1]) {
+          const base = z + 14 * s;
+          box(0.2, 3.4, 0.2, dark, x, 1.7, base + 0.3 * s);
+          box(0.15, 0.15, 1.5, dark, x, 3.3, base - 0.45 * s);
+          box(1.8, 1.05, 0.05, glass, x, 3.43, base - 1.2 * s);
+          add(new THREE.TorusGeometry(0.23, 0.015, 8, 24), orange,
+              x, 3.05, base - 1.575 * s).rotation.x = Math.PI / 2;
+        }
+        add(new THREE.SphereGeometry(0.12, 24, 16), orange, x, 0.13, z);
+      }
+    }
+
+    // Signs
+    const board = (lines, x, y, z, turn) => {
+      const c = document.createElement("canvas");
+      c.width = 1024;
+      c.height = 820;
+      const t = c.getContext("2d");
+      t.fillStyle = "#14141c";
+      t.fillRect(0, 0, 1024, 820);
+      t.textAlign = "center";
+      t.textBaseline = "middle";
+      lines.forEach((text, i) => {
+        const title = text === "DAILY QUEST" || text === "OWNER" || text === "MODERATORS";
+        t.fillStyle = title ? "#ffa030" : "white";
+        t.font = "bold " + (title ? 80 : 56) + "px sans-serif";
+        t.fillText(text, 512, 410 + (i - (lines.length - 1) / 2) * 96, 960);
+      });
+      const sign = add(new THREE.PlaneGeometry(3, 2.4),
+                       new THREE.MeshBasicMaterial({ map: texture(c) }), x, y, z);
+      sign.rotation.y = turn;
+    };
+
+    const now = new Date();
+    const day = Math.floor(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000);
+
+    // Straight ahead when you spawn
+    board(["DAILY QUEST", "", QUESTS[day % QUESTS.length]], 0, 2, -1.5, 0);
+    // On your left
+    board(["OWNER", OWNER, "", "MODERATORS", ...MODERATORS], -3.5, 2, 2, Math.PI / 2);
+  }
+});
+
+// Left stick walks, right stick turns
+AFRAME.registerComponent("stick-move", {
+  init: function () {
+    this.move = { x: 0, y: 0 };
+    this.canTurn = true;
+    this.head = this.el.querySelector("[camera]");
+    this.el.querySelector("#leftHand").addEventListener("thumbstickmoved", e => {
+      this.move.x = e.detail.x;
+      this.move.y = e.detail.y;
+    });
+    this.el.querySelector("#rightHand").addEventListener("thumbstickmoved", e => {
+      const x = e.detail.x;
+      if (this.canTurn && Math.abs(x) > 0.7) {
+        // Turn around the player's head, not the middle of the play space
+        const rig = this.el.object3D, angle = -Math.sign(x) * Math.PI / 6;
+        const up = new THREE.Vector3(0, 1, 0);
+        const offset = this.head.object3D.position.clone().applyQuaternion(rig.quaternion);
+        offset.y = 0;
+        rig.position.add(offset).sub(offset.applyAxisAngle(up, angle));
+        rig.rotation.y += angle;
+        this.canTurn = false;
+      }
+      if (Math.abs(x) < 0.3) this.canTurn = true;
+    });
+  },
+  tick: function (time, delta) {
+    const x = this.move.x, y = this.move.y;
+    if (Math.abs(x) < 0.15 && Math.abs(y) < 0.15) return;
+    const facing = new THREE.Vector3();
+    this.head.object3D.getWorldDirection(facing);
+    // For a camera, this points backward, which matches stick "down"
+    facing.y = 0;
+    facing.normalize();
+    const step = 4 * delta / 1000;
+    const p = this.el.object3D.position;
+    p.x += (facing.x * y + facing.z * x) * step;
+    p.z += (facing.z * y - facing.x * x) * step;
+    p.x = Math.max(-24, Math.min(24, p.x));
+    p.z = Math.max(-36, Math.min(36, p.z));
+  }
+});
+</script>
+</head>
+<body>
+<a-scene>
+  <a-sky color="#87b5e8"></a-sky>
+  <a-entity light="type: ambient; intensity: 2"></a-entity>
+  <a-entity light="type: directional; intensity: 1.5" position="5 10 5"></a-entity>
+  <a-entity basketball-map></a-entity>
+
+  <a-entity stick-move position="0 0 2">
+    <a-entity camera look-controls wasd-controls="enabled: false" position="0 1.6 0"></a-entity>
+    <a-entity id="leftHand" oculus-touch-controls="hand: left"></a-entity>
+    <a-entity id="rightHand" oculus-touch-controls="hand: right"></a-entity>
+  </a-entity>
+</a-scene>
+</body>
+</html>
